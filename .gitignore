@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+
+# Production build output
+dist/
+build/
+.out/
+
+# Environment files - NEVER commit these
+.env
+.env.local
+.env.*.local
+*.env.local
+.envrc
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# AWS
+cdk.out/
+cdk.context.json
+
+# Package Lock files - using workspaces
+package-lock.json
+yarn.lock
+.npm/
+.pnpm-store/
+
+# Temporary files
+*.tmp
+*.temp
+*.backup
+
+# Secrets and credentials
+secrets.json
+credentials.json
+*.pem
+*.key
+
+# Testing
+coverage/
+*.test.ts
+*.spec.ts

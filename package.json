@@ -1,0 +1,29 @@
+{
+  "name": "blanket-run",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint"
+  },
+  "devDependencies": {
+    "turbo": "2.0.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-api-gateway": "^3.1193.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1193.0",
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-eventbridge": "^3.1193.0",
+    "@aws-sdk/client-lambda": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.1193.0",
+    "aws-sdk": "^2.1693.0",
+    "tslib": "^2.9.1"
+  }
+}

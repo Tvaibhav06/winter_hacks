@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  /* Custom utilities */
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* Mobile-first responsive styles */
+html {
+  font-size: 16px; /* 16px base for better tap targets */
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 17px;
+  }
+}
