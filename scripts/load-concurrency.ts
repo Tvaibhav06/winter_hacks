@@ -16,7 +16,7 @@ import {
   formatEventId,
   calculateExpiry
 } from '../services/api/src/tables';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 
 const client = new DynamoDBClient(getDynamoDBClientConfig());
 const docClient = DynamoDBDocumentClient.from(client);

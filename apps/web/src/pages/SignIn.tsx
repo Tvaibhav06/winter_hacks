@@ -127,18 +127,16 @@ export default function SignInPage() {
             <button
               type="button"
               onClick={() => { setMode('signin'); setError(null); }}
-              className={`text-sm font-semibold pb-1 border-b-2 ${
-                mode === 'signin' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'
-              }`}
+              className={`text-sm font-semibold pb-1 border-b-2 ${mode === 'signin' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'
+                }`}
             >
               Sign In
             </button>
             <button
               type="button"
               onClick={() => { setMode('signup'); setError(null); }}
-              className={`text-sm font-semibold pb-1 border-b-2 ${
-                mode === 'signup' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'
-              }`}
+              className={`text-sm font-semibold pb-1 border-b-2 ${mode === 'signup' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'
+                }`}
             >
               Create Account
             </button>
@@ -280,6 +278,29 @@ export default function SignInPage() {
               </form>
             )}
           </div>
+        </Card>
+
+        <Card variation="outlined" className="bg-blue-50 border-blue-200 p-4 rounded-lg border text-sm text-gray-700 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-gray-900">Demo Quick Start</span>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setEmail('volunteer1@blanket-run.demo');
+                setError(null);
+              }}
+              className="text-xs font-medium text-primary-700 underline hover:text-primary-800"
+            >
+              Fill Demo Email
+            </button>
+          </div>
+          <p className="text-xs text-gray-600">
+            Demo volunteer email: <code className="bg-white px-1.5 py-0.5 rounded border">volunteer1@blanket-run.demo</code>
+          </p>
+          <p className="text-xs text-gray-600">
+            New evaluator? Switch to <strong>Create Account</strong>, register with any email you can access, and confirm the 6-digit verification code sent by Cognito — your <code>VOLUNTEER</code> profile is created automatically on first sign-in.
+          </p>
         </Card>
       </div>
     </div>

@@ -10,6 +10,24 @@
 
 Blanket Run is a mobile-first web application that helps volunteer organizations coordinate donated blankets and jackets from multiple collection points to multiple shelters. The system ensures inventory correctness under concurrent activity - no overselling, duplicate deductions, or negative inventory buckets.
 
+## Live Demo
+
+- **Live Web App:** https://blanket-run-frontend-klvnvz.amplify.app
+- **Deployed Backend API:** https://pp1boqcw4a.execute-api.ap-south-1.amazonaws.com
+- **Demo Volunteer Email:** `volunteer1@blanket-run.demo` *(see sign-in instructions below)*
+
+### How to Run the Demo
+
+1. Open **https://blanket-run-frontend-klvnvz.amplify.app** (redirects to `/signin`).
+2. **Sign In or Create Account:**
+   - **Self-Service Demo Sign-Up (Recommended):** Click **Create Account**, enter your full name, an email address where you can receive a verification code, and a password (min 8 chars). Enter the 6-digit Cognito verification code sent to your email, then sign in. Your `VOLUNTEER` profile is auto-provisioned in DynamoDB on first `GET /api/v1/me`.
+   - **Pre-Seeded Demo Email:** If `volunteer1@blanket-run.demo` has been created in the Cognito User Pool by the host, click **Fill Demo Email** on the Sign In page and enter the demo password.
+3. **Volunteer Workflow:**
+   - **Home (`/home`):** View open shelter needs, available inventory lots, and your active claims.
+   - **Inventory (`/inventory`):** Browse and filter available lots (`BLANKET`/`JACKET`, size, condition).
+   - **Create Claim (`/claim`):** Select a lot and open shelter need, enter quantity, and submit an atomic reservation (`POST /api/v1/claims` with `Idempotency-Key`).
+   - **My Claims (`/claims`):** View claim status/history and cancel eligible `RESERVED` claims (`POST /api/v1/claims/{claimId}/cancel`), which atomically restores inventory.
+
 ## Architecture
 
 ```
@@ -103,11 +121,10 @@ DYNAMODB_ENDPOINT=http://localhost:8000  # Optional: for local Dynamodb
 ### 3. Run Local Frontend
 
 ```bash
-cd apps/web
-npm run dev
+npm run dev --workspace=blanket-run-web
 ```
 
-The app will be available at `http://localhost:3000`.
+The app will be available at `http://localhost:5173` (configured to match backend API Gateway CORS).
 
 ### 4. Run Local DynamoDB (Optional for Testing)
 

@@ -14,7 +14,7 @@ const authMocks = vi.hoisted(() => ({
   confirmSignUp: vi.fn(),
   resendSignUpCode: vi.fn(),
   signOut: vi.fn(),
-  hubListen: vi.fn(() => () => {}),
+  hubListen: vi.fn(() => () => { }),
 }));
 
 const apiMocks = vi.hoisted(() => ({
@@ -193,11 +193,21 @@ describe('Blanket Run Volunteer MVP Web App', () => {
     await flush();
   }
 
-  it('redirects unauthenticated users from protected routes to /signin', async () => {
+  it('redirects unauthenticated users from protected routes to /signin and populates demo email', async () => {
     authMocks.getCurrentUser.mockRejectedValue(new Error('No user'));
     await renderAt('/home');
     expect(container.textContent).toContain('Sign In');
     expect(container.textContent).toContain('Create Account');
+    expect(container.textContent).toContain('volunteer1@blanket-run.demo');
+
+    const fillBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Fill Demo Email')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      fillBtn.click();
+    });
+    const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(emailInput.value).toBe('volunteer1@blanket-run.demo');
   });
 
   it('renders VolunteerHome with real lots, needs, and claims and hides unfinished dashboards', async () => {
