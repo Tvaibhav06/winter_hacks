@@ -118,9 +118,9 @@ export async function listExistingTables(): Promise<string[]> {
 
 export async function createTable(tableDef: {
   TableName: string;
-  KeySchema: { AttributeName: string; KeyType: string }[];
-  AttributeDefinitions: { AttributeName: string; AttributeType: string }[];
-  BillingMode: string;
+  KeySchema: { AttributeName: string; KeyType: 'HASH' | 'RANGE' }[];
+  AttributeDefinitions: { AttributeName: string; AttributeType: 'S' | 'N' | 'B' }[];
+  BillingMode: 'PAY_PER_REQUEST' | 'PROVISIONED';
   GlobalSecondaryIndexes?: any[];
   StreamSpecification?: any;
 }): Promise<boolean> {

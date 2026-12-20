@@ -1,28 +1,13 @@
 /**
  * Blanket Run - Claim Detail Page
- * Shows full details of a specific claim.
+ * Shows full details of a specific claim from the API.
  */
 
 import React from 'react';
-import { Card, Badge, Button } from '@aws-amplify/ui-react';
+import { Alert, Badge, Button, Card, Loader } from '@aws-amplify/ui-react';
 import { useParams, Link } from 'react-router-dom';
-
-// Mock claim data
-const claimData = {
-  claimId: 'clm_001',
-  lotId: 'lot_001',
-  needId: 'need_001',
-  shelter: 'North Shelter',
-  cp: 'North Collection Center',
-  itemType: 'BLANKET' as const,
-  size: 'ADULT' as const,
-  qty: 3,
-  status: 'RESERVED' as const,
-  expiresAt: '2026-12-18 13:00:00',
-  deliveredQty: 0,
-  undeliveredQty: 3,
-  createdAt: '2026-12-18 10:00:00',
-};
+import type { ClaimRecord } from '@blanket-run/shared';
+import { api, ApiClientError } from '../services/api';
 
 const statusColors: Record<string, 'success' | 'warning' | 'error' | 'info'> = {
   RESERVED: 'warning',
@@ -37,45 +22,106 @@ const statusColors: Record<string, 'success' | 'warning' | 'error' | 'info'> = {
 
 export default function ClaimDetail() {
   const { claimId } = useParams<{ claimId: string }>();
+  const [claim, setClaim] = React.useState<ClaimRecord | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    async function loadClaim() {
+      if (!claimId) {
+        setError('Missing claim ID');
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await api.getClaim(claimId);
+        if (active) setClaim(data);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError && err.isNotImplemented
+            ? 'Claim detail endpoint (GET /api/v1/claims/{claimId}) is not yet implemented on the backend (501 NOT_IMPLEMENTED).'
+            : err instanceof Error
+            ? err.message
+            : 'Failed to load claim'
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadClaim();
+    return () => {
+      active = false;
+    };
+  }, [claimId]);
+
+  const handleCancel = async () => {
+    if (!claim) return;
+    setActionMessage(null);
+    try {
+      const updated = await api.cancelClaim(claim.claimId);
+      setClaim(updated);
+      setActionMessage('Claim cancelled.');
+    } catch (err) {
+      setActionMessage(err instanceof Error ? err.message : 'Failed to cancel claim');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12 gap-2 text-gray-600">
+        <Loader /> Loading claim details...
+      </div>
+    );
+  }
+
+  if (error || !claim) {
+    return (
+      <div className="space-y-4">
+        <Alert variation="info">{error || 'Claim not found'}</Alert>
+        <Link to="/claims">
+          <Button>Back to My Claims</Button>
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-gray-900">Claim Details</h1>
         <Link to="/claims">
-          <Button variant="outlined">Back to My Claims</Button>
+          <Button>Back to My Claims</Button>
         </Link>
       </div>
 
-      <Card>
-        <Card.Header>
-          <h2 className="text-lg font-semibold">Claim {claimId}</h2>
-        </Card.Header>
-        <Card.Body>
+      {actionMessage && <Alert variation="info">{actionMessage}</Alert>}
+
+      <Card variation="outlined" padding="0" className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-gray-200">
+          <h2 className="text-lg font-semibold">Claim {claim.claimId}</h2>
+        </div>
+        <div className="p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <h3 className="font-medium mb-3">Claim Information</h3>
               <dl className="space-y-2">
                 <div>
                   <dt className="text-gray-500">Status</dt>
-                  <dd><Badge color={statusColors[claimData.status]} variant="chip">{claimData.status}</Badge></dd>
-                </div>
-                <div>
-                  <dt className="text-gray-500">Item</dt>
-                  <dd>{claimData.itemType} × {claimData.size}</dd>
+                  <dd><Badge variation={statusColors[claim.status] || 'info'}>{claim.status}</Badge></dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Quantity</dt>
-                  <dd>{claimData.qty} units</dd>
+                  <dd>{claim.qty} units</dd>
                 </div>
-                <div>
-                  <dt className="text-gray-500">Created</dt>
-                  <dd>{claimData.createdAt}</dd>
-                </div>
-                {claimData.expiresAt && (
+                {claim.expiresAt && (
                   <div>
                     <dt className="text-gray-500">Expires At</dt>
-                    <dd>{claimData.expiresAt}</dd>
+                    <dd>{claim.expiresAt}</dd>
                   </div>
                 )}
               </dl>
@@ -86,55 +132,35 @@ export default function ClaimDetail() {
               <dl className="space-y-2">
                 <div>
                   <dt className="text-gray-500">Source</dt>
-                  <dd>{claimData.cp} ({claimData.lotId})</dd>
+                  <dd>{claim.cpId} ({claim.lotId})</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Destination</dt>
-                  <dd>{claimData.shelter} ({claimData.needId})</dd>
+                  <dd>{claim.shelterId} ({claim.needId})</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Delivery Progress</dt>
                   <dd>
-                    Delivered: {claimData.deliveredQty} / {claimData.qty}
-                    {claimData.undeliveredQty > 0 && ` (Undelivered: ${claimData.undeliveredQty})`}
+                    Delivered: {claim.deliveredQty} / {claim.qty}
+                    {claim.undeliveredQty > 0 && ` (Undelivered: ${claim.undeliveredQty})`}
                   </dd>
                 </div>
               </dl>
             </div>
           </div>
-        </Card.Body>
+        </div>
       </Card>
 
-      {/* Actions */}
-      {claimData.status === 'RESERVED' && (
-        <Card>
-          <Card.Header>
+      {claim.status === 'RESERVED' && (
+        <Card variation="outlined" padding="0" className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-200">
             <h2 className="text-lg font-semibold">Actions</h2>
-          </Card.Header>
-          <Card.Body>
-            <div className="space-y-3">
-              <Button className="w-full">Mark as Collected</Button>
-              <Button variant="outlined" color="warning">Cancel Reservation</Button>
-            </div>
-          </Card.Body>
-        </Card>
-      )}
-
-      {claimData.status === 'COLLECTED' && (
-        <Card>
-          <Card.Header>
-            <h2 className="text-lg font-semibold">Delivery Report</h2>
-          </Card.Header>
-          <Card.Body>
-            <div className="space-y-3">
-              <p>Reported {claimData.deliveredQty} of {claimData.qty} items delivered.</p>
-              {claimData.undeliveredQty > 0 && (
-                <p className="text-yellow-600">
-                  {claimData.undeliveredQty} items undelivered - needs disposition
-                </p>
-              )}
-            </div>
-          </Card.Body>
+          </div>
+          <div className="p-4">
+            <Button colorTheme="warning" onClick={() => void handleCancel()}>
+              Cancel Reservation
+            </Button>
+          </div>
         </Card>
       )}
     </div>

@@ -1,82 +1,120 @@
 /**
  * Blanket Run - Need Detail Page
- * Shows full details of a specific shelter need.
+ * Shows full details of a specific shelter need from the API.
  */
 
 import React from 'react';
-import { Card, Badge, Button } from '@aws-amplify/ui-react';
+import { Alert, Badge, Button, Card, Loader } from '@aws-amplify/ui-react';
 import { useParams, Link } from 'react-router-dom';
-
-// Mock need data
-const needData = {
-  needId: 'need_001',
-  shelter: 'North Shelter',
-  itemType: 'BLANKET' as const,
-  size: 'ADULT' as const,
-  requiredQty: 25,
-  reservedQty: 15,
-  inTransitQty: 0,
-  deliveredQty: 0,
-  remainingQty: 10,
-  priority: 1,
-  status: 'OPEN' as const,
-  deadline: '2026-12-25',
-  isOverCommitted: false,
-};
+import type { ShelterNeed } from '@blanket-run/shared';
+import { api, ApiClientError } from '../services/api';
 
 export default function NeedDetail() {
   const { needId } = useParams<{ needId: string }>();
+  const [need, setNeed] = React.useState<ShelterNeed | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleEdit = () => {
-    // Open edit modal
-  };
+  React.useEffect(() => {
+    let active = true;
+    async function load() {
+      if (!needId) {
+        setError('Missing need ID');
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const needs = await api.browseNeeds();
+        if (!active) return;
+        const found = needs.find((n) => n.needId === needId) || null;
+        if (!found) {
+          setError(`Need ${needId} not found.`);
+        }
+        setNeed(found);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError && err.isNotImplemented
+            ? 'Shelter needs endpoint (GET /api/v1/shelter-needs) is not yet implemented on the backend (501 NOT_IMPLEMENTED).'
+            : err instanceof Error
+            ? err.message
+            : 'Failed to load need details'
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [needId]);
 
-  const handleWithdraw = () => {
-    // Confirm and withdraw need
-  };
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12 gap-2 text-gray-600">
+        <Loader /> Loading need details...
+      </div>
+    );
+  }
+
+  if (error || !need) {
+    return (
+      <div className="space-y-4">
+        <Alert variation="info">{error || 'Need not found'}</Alert>
+        <Link to="/needs">
+          <Button>Back to Needs</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const isOverCommitted = need.remainingQty < 0;
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-gray-900">Need Details</h1>
         <Link to="/needs">
-          <Button variant="outlined">Back to Needs</Button>
+          <Button>Back to Needs</Button>
         </Link>
       </div>
 
-      <Card>
-        <Card.Header>
-          <h2 className="text-lg font-semibold">Need {needData.needId}</h2>
-        </Card.Header>
-        <Card.Body>
+      <Card variation="outlined" padding="0" className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-gray-200">
+          <h2 className="text-lg font-semibold">Need {need.needId}</h2>
+        </div>
+        <div className="p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <h3 className="font-medium mb-3">Need Information</h3>
               <dl className="space-y-2">
                 <div>
                   <dt className="text-gray-500">Shelter</dt>
-                  <dd>{needData.shelter}</dd>
+                  <dd>{need.shelterId}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Item Type</dt>
-                  <dd>{needData.itemType}</dd>
+                  <dd>{need.itemType}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Size Constraint</dt>
-                  <dd>{needData.size || 'Any size'}</dd>
+                  <dd>{need.size || 'Any size'}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Status</dt>
                   <dd>
-                    <Badge color={needData.status === 'OPEN' ? 'success' : 'warning'}>
-                      {needData.status}
+                    <Badge variation={need.status === 'OPEN' ? 'success' : 'warning'}>
+                      {need.status}
                     </Badge>
                   </dd>
                 </div>
-                {needData.deadline && (
+                {need.deadline && (
                   <div>
                     <dt className="text-gray-500">Deadline</dt>
-                    <dd>{needData.deadline}</dd>
+                    <dd>{need.deadline}</dd>
                   </div>
                 )}
               </dl>
@@ -87,55 +125,55 @@ export default function NeedDetail() {
               <dl className="space-y-2">
                 <div>
                   <dt className="text-gray-500">Required</dt>
-                  <dd className="font-medium text-lg">{needData.requiredQty}</dd>
+                  <dd className="font-medium text-lg">{need.requiredQty}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Reserved</dt>
-                  <dd className="font-medium text-warning-600">{needData.reservedQty}</dd>
+                  <dd className="font-medium text-warning-600">{need.reservedQty}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">In Transit</dt>
-                  <dd className="font-medium text-blue-600">{needData.inTransitQty}</dd>
+                  <dd className="font-medium text-blue-600">{need.inTransitQty}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Delivered</dt>
-                  <dd className="font-medium text-green-600">{needData.deliveredQty}</dd>
+                  <dd className="font-medium text-green-600">{need.deliveredQty}</dd>
                 </div>
                 <div>
                   <dt className="text-gray-500">Remaining</dt>
-                  <dd className={`font-medium text-lg ${needData.remainingQty < 0 ? 'text-danger-600' : 'text-success-600'}`}>
-                    {Math.max(0, needData.remainingQty)}
-                    {needData.remainingQty < 0 && ` (over: ${Math.abs(needData.remainingQty)})`}
+                  <dd className={`font-medium text-lg ${isOverCommitted ? 'text-danger-600' : 'text-success-600'}`}>
+                    {Math.max(0, need.remainingQty)}
+                    {isOverCommitted && ` (over: ${Math.abs(need.remainingQty)})`}
                   </dd>
                 </div>
               </dl>
             </div>
           </div>
 
-          {/* Over-commitment warning */}
-          {needData.isOverCommitted && (
+          {isOverCommitted && (
             <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded">
               <p className="text-sm text-yellow-800">
                 <strong>Warning:</strong> Over-committed need. More items are reserved/in-transit than required.
               </p>
             </div>
           )}
-        </Card.Body>
+        </div>
       </Card>
 
-      {/* Actions */}
-      <Card>
-        <Card.Header>
+      <Card variation="outlined" padding="0" className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-gray-200">
           <h2 className="text-lg font-semibold">Actions</h2>
-        </Card.Header>
-        <Card.Body>
-          <div className="flex gap-3">
-            <Button>Claim from Available Lots</Button>
-            <Button variant="outlined">View Claims</Button>
-            <Button variant="outlined" onClick={handleEdit}>Edit</Button>
-            <Button color="danger" variant="outlined" onClick={handleWithdraw}>Withdraw</Button>
+        </div>
+        <div className="p-4">
+          <div className="flex flex-wrap gap-3">
+            <Link to={`/claim?needId=${need.needId}`}>
+              <Button variation="primary">Claim from Available Lots</Button>
+            </Link>
+            <Link to="/claims">
+              <Button>View Claims</Button>
+            </Link>
           </div>
-        </Card.Body>
+        </div>
       </Card>
     </div>
   );

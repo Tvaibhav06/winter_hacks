@@ -3,7 +3,7 @@
  * Provides typed DynamoDB document client with proper configuration.
  */
 
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand, QueryCommand, ScanCommand, TransactWriteCommand, ConditionalExpressionAttributeValue } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand, QueryCommand, ScanCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { getDynamoDBClientConfig } from './config';
 
@@ -19,8 +19,7 @@ export function getDynamoDBClient(): DynamoDBDocumentClient {
   documentClient = DynamoDBDocumentClient.from(client, {
     marshallOptions: {
       removeUndefinedValues: true,
-      convertClassToString: true,
-      removeClassValues: true,
+      convertClassInstanceToMap: true,
     },
     unmarshallOptions: {
       wrapNumbers: false,

@@ -7,10 +7,11 @@ import {
   InventoryItemType,
   ItemSize,
   ItemCondition,
+  ClaimStatus,
 } from '@blanket-run/shared';
 
 // Re-export ClaimStatus from shared
-export type { ClaimStatus } from '@blanket-run/shared';
+export type { ClaimStatus };
 
 // Users table
 export interface User {
@@ -23,6 +24,8 @@ export interface User {
   collectionPointIds?: string[];
   createdAt: string;
 }
+
+export type UserRecord = User;
 
 // CollectionPoints table
 export interface CollectionPoint {
@@ -114,6 +117,8 @@ export interface Claim {
   byNeedPK: string;  // needId
   byNeedSK: string;  // createdAt#claimId
 }
+
+export type ClaimRecord = Claim;
 
 // ActiveReservations table
 export interface ActiveReservation {

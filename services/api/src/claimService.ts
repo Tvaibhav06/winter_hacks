@@ -5,11 +5,11 @@
 
 import {
   TransactWriteCommand,
-  TransactWriteItem,
+  TransactWriteCommandInput,
   GetCommand,
   QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { getDynamoDBClient, getStronglyConsistentItem } from './dynamodb';
+import { getDynamoDBClient } from './dynamodb';
 import { CONFIG, generateRequestId } from './config';
 import {
   generateClaimId,
@@ -17,20 +17,18 @@ import {
   formatActiveResKey,
   formatEventId,
   calculateExpiry,
-  checkLotInvariant,
-  checkNeedInvariant
 } from './tables';
-import { ClaimRecord, InventoryLot, ShelterNeed, ActiveReservation, InventoryEvent, ClaimStatus } from './models';
+import { ClaimRecord, InventoryLot, ShelterNeed, ActiveReservation, ClaimStatus } from './models';
 import {
   insufficientStockError,
   needCapacityError,
   needClosedError,
-  invalidStateError,
   idempotencyKeyReusedError,
   contentionRetryLaterError,
-  handleTransactionError
 } from './errors';
 import { AuthContext } from '@blanket-run/shared';
+
+type TransactWriteItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
 export interface ClaimTransactionResult {
   claimId: string;
@@ -41,6 +39,7 @@ export interface ClaimTransactionResult {
   expiresAt: string;
   expiresAtMs: number;
   reapAfterMs: number;
+  isReplay?: boolean;
 }
 
 export interface ClaimInput {
@@ -110,6 +109,7 @@ async function processReservationExpiry(
   if (claim.status !== 'RESERVED') return;
 
   // Transaction to expire
+  const expiredAtIso = new Date().toISOString();
   const transactions: TransactWriteItem[] = [
     // Update claim status to EXPIRED
     {
@@ -118,15 +118,11 @@ async function processReservationExpiry(
         Key: { claimId },
         UpdateExpression: 'SET #status = :status, expiredAt = :expiredAt',
         ExpressionAttributeNames: { '#status': 'status' },
-        ExpressionAttributeValues: {
-          ':status': 'EXPIRED',
-          ':expiredAt': new Date().toISOString(),
-        },
         ConditionExpression: 'attribute_exists(claimId) AND #status = :reserved',
         ExpressionAttributeValues: {
           ':status': 'EXPIRED',
           ':reserved': 'RESERVED',
-          ':expiredAt': new Date().toISOString(),
+          ':expiredAt': expiredAtIso,
         },
       },
     },
@@ -146,8 +142,8 @@ async function processReservationExpiry(
         TableName: CONFIG.TABLES.SHELTER_NEEDS,
         Key: { needId: claim.needId },
         UpdateExpression: 'SET remainingQty = remainingQty + :qty, reservedQty = reservedQty - :qty',
-        ExpressionAttributeValues: { ':qty': claim.qty },
-        ConditionExpression: 'attribute_exists(needId) AND status = :open',
+        ConditionExpression: 'attribute_exists(needId) AND #status = :open',
+        ExpressionAttributeNames: { '#status': 'status' },
         ExpressionAttributeValues: {
           ':qty': claim.qty,
           ':open': 'OPEN',
@@ -259,13 +255,17 @@ async function attemptClaimTransaction(
         expiresAt: existingClaim.expiresAt,
         expiresAtMs: existingClaim.expiresAtMs,
         reapAfterMs: existingClaim.expiresAtMs + CONFIG.CLAIM_GRACE_PERIOD_MS,
+        isReplay: true,
       };
     } else {
       throw idempotencyKeyReusedError('Idempotency key used with different payload');
     }
   }
 
-  // 3. Load lot and need
+  // 3. Expire any overdue reservations for this lot before reading lot & need
+  await expireOverdueReservations(client, input.lotId, now);
+
+  // 4. Load lot and need
   const [lotResponse, needResponse] = await Promise.all([
     client.send(new GetCommand({
       TableName: CONFIG.TABLES.INVENTORY_LOTS,
@@ -289,7 +289,7 @@ async function attemptClaimTransaction(
     throw new Error(`Need ${input.needId} not found`);
   }
 
-  // 4. Validate lot and need
+  // 5. Validate lot and need
   if (lot.availableQty < input.quantity) {
     throw insufficientStockError(lot.lotId, lot.availableQty, input.quantity);
   }
@@ -301,9 +301,6 @@ async function attemptClaimTransaction(
   if (need.remainingQty < input.quantity) {
     throw needCapacityError(need.needId, need.remainingQty, input.quantity);
   }
-
-  // 5. Expire any overdue reservations for this lot
-  await expireOverdueReservations(client, input.lotId, now);
 
   // 6. Calculate expiry time
   const expiresAt = new Date(Date.now() + CONFIG.CLAIM_HOLD_DURATION_MS);
@@ -333,13 +330,14 @@ async function attemptClaimTransaction(
         TableName: CONFIG.TABLES.SHELTER_NEEDS,
         Key: { needId: need.needId },
         UpdateExpression: 'SET remainingQty = remainingQty - :q, reservedQty = reservedQty + :q',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+        },
         ExpressionAttributeValues: {
           ':q': input.quantity,
-        },
-        ConditionExpression: 'attribute_exists(needId) AND status = :open AND remainingQty >= :q',
-        ExpressionAttributeNames: {
           ':open': 'OPEN',
         },
+        ConditionExpression: 'attribute_exists(needId) AND #status = :open AND remainingQty >= :q',
       },
     },
     // 3. Create claim
@@ -363,10 +361,10 @@ async function attemptClaimTransaction(
           transitionTimestamps: {
             reservedAt: new Date().toISOString(),
           },
-          // GSI keys
-          byVolunteerPK: auth.sub,
+          // GSI keys matching DynamoDB table definitions
+          byVolunteer: auth.sub,
           byVolunteerSK: `${new Date().toISOString()}#${claimId}`,
-          byNeedPK: need.needId,
+          byNeed: need.needId,
           byNeedSK: `${new Date().toISOString()}#${claimId}`,
         },
         ConditionExpression: 'attribute_not_exists(claimId)',
@@ -421,6 +419,7 @@ async function attemptClaimTransaction(
     expiresAt: expiryInfo.expiresAt,
     expiresAtMs: expiryInfo.expiresAtMs,
     reapAfterMs: expiryInfo.reapAfterMs,
+    isReplay: false,
   };
 }
 

@@ -38,6 +38,7 @@ interface ClaimRecord {
   qty: number;
   status: string;
   volunteerId: string;
+  transitionTimestamps?: Record<string, string>;
 }
 
 interface InventoryLot {

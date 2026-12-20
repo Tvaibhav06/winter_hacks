@@ -1,10 +1,11 @@
 /**
  * Blanket Run - Claim Card Component
- * Displays a claim with status, actions, and expiry information.
+ * Displays a claim with status, cancellation action, and expiry information.
  */
 
 import React from 'react';
 import { Card, Badge, Button } from '@aws-amplify/ui-react';
+import { Link } from 'react-router-dom';
 import { ClaimStatus } from '@blanket-run/shared';
 
 interface ClaimCardProps {
@@ -14,19 +15,13 @@ interface ClaimCardProps {
     needId: string;
     shelter: string;
     cp: string;
-    itemType: string;
+    itemType?: string;
     size?: string;
     qty: number;
     status: ClaimStatus;
     expiresAt?: string;
-    collectedAt?: string;
-    deliveredQty?: number;
-    undeliveredQty?: number;
   };
-  onCancel: (claimId: string) => void;
-  onCollect: (claimId: string) => void;
-  onDeliver: (claimId: string, qty: number) => void;
-  onDisposition: (claimId: string, disposition: 'RETURN_TO_LOT' | 'WRITE_OFF', remainder: number) => void;
+  onCancel?: (claimId: string) => void;
 }
 
 const statusColors: Record<ClaimStatus, 'success' | 'warning' | 'error' | 'info'> = {
@@ -40,123 +35,48 @@ const statusColors: Record<ClaimStatus, 'success' | 'warning' | 'error' | 'info'
   FAILED: 'error',
 };
 
-export default function ClaimCard({
-  claim,
-  onCancel,
-  onCollect,
-  onDeliver,
-  onDisposition
-}: ClaimCardProps) {
-  const [showDisposition = false, setShowDisposition] = React.useState(false);
-  const [returnQty, setReturnQty] = React.useState(claim.undeliveredQty || 0);
-
+export default function ClaimCard({ claim, onCancel }: ClaimCardProps) {
   const isExpired = claim.status === 'RESERVED' && claim.expiresAt && new Date(claim.expiresAt) < new Date();
 
-  const handleDisposition = (type: 'RETURN_TO_LOT' | 'WRITE_OFF') => {
-    onDisposition(claim.claimId, type, returnQty);
-    setShowDisposition(false);
-  };
-
   return (
-    <Card className="hover:shadow-md transition-shadow">
-      <Card.Body>
+    <Card variation="outlined" padding="0" className="bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden">
+      <div className="p-4">
         <div className="flex justify-between items-start mb-3">
           <div>
-            <h3 className="font-medium text-lg">{claim.itemType}</h3>
+            <h3 className="font-medium text-lg">{claim.itemType || claim.claimId}</h3>
             <p className="text-sm text-gray-600">
-              {claim.size} • {claim.qty} units
+              {claim.size ? `${claim.size} • ` : ''}{claim.qty} units
             </p>
             <p className="text-xs text-gray-500">
               From: {claim.cp} → {claim.shelter}
             </p>
           </div>
-          <Badge color={statusColors[claim.status]} variant="chip">
+          <Badge variation={statusColors[claim.status] || 'info'}>
             {claim.status}
           </Badge>
         </div>
 
-        {/* Status-specific UI */}
         {claim.status === 'RESERVED' && (
           <div className="bg-yellow-50 p-3 rounded mb-3">
             <p className="text-sm text-yellow-800">
               {isExpired
-                ? 'Reservation expired. Contact organizer to reinstate.'
+                ? 'Reservation expired.'
                 : `Expires: ${claim.expiresAt ? new Date(claim.expiresAt).toLocaleString() : 'Unknown'}`}
             </p>
           </div>
         )}
 
-        {claim.status === 'COLLECTED' && (
-          <div className="bg-blue-50 p-3 rounded mb-3">
-            <p className="text-sm text-blue-800">
-              Quantity delivered: {claim.deliveredQty || 0} / {claim.qty}
-            </p>
-            {claim.undeliveredQty && claim.undeliveredQty > 0 && (
-              <p className="text-xs text-blue-700">
-                Undelivered: {claim.undeliveredQty} units need disposition
-              </p>
-            )}
-          </div>
-        )}
-
-        {claim.status === 'DISPOSITION_PENDING' && (
-          <Alert color="warning" className="mb-3">
-            Undelivered: {claim.undeliveredQty || 0} units
-          </Alert>
-        )}
-
-        {/* Actions */}
         <div className="flex gap-2">
-          {claim.status === 'RESERVED' && !isExpired && (
-            <>
-              <Button size="small" onClick={() => onCancel(claim.claimId)}>
-                Cancel
-              </Button>
-              <Button color="success" size="small" onClick={() => onCollect(claim.claimId)}>
-                Mark Collected
-              </Button>
-            </>
-          )}
-
-          {claim.status === 'COLLECTED' && claim.deliveredQty !== claim.qty && (
-            <>
-              <Button
-                size="small"
-                onClick={() => {/* Show delivery form */}}
-              >
-                Report Delivery
-              </Button>
-              <Button
-                color="warning"
-                size="small"
-                onClick={() => setShowDisposition(true)}
-              >
-                Disposition Remainder
-              </Button>
-            </>
-          )}
-
-          {claim.status === 'DISPOSITION_PENDING' && (
-            <Button
-              color="success"
-              size="small"
-              onClick={() => setShowDisposition(true)}
-            >
-              Resolve Disposition
-            </Button>
-          )}
-
-          {claim.status === 'EXPIRED' && (
-            <Button
-              color="warning"
-              size="small"
-              onClick={() => {/* Organizer action only */}}
-            >
-              View Details
+          <Link to={`/claims/${claim.claimId}`}>
+            <Button size="small">View Details</Button>
+          </Link>
+          {claim.status === 'RESERVED' && !isExpired && onCancel && (
+            <Button size="small" colorTheme="warning" onClick={() => onCancel(claim.claimId)}>
+              Cancel
             </Button>
           )}
         </div>
-      </Card.Body>
+      </div>
     </Card>
   );
 }

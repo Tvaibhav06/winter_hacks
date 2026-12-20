@@ -22,7 +22,8 @@ import {
 } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as dotenv from 'dotenv';
-
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 dotenv.config();
 
 export interface BlanketRunStackProps extends StackProps {
@@ -45,7 +46,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}Users`,
       partitionKey: { name: 'userId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY, // For hackathon cleanup
+      removalPolicy: RemovalPolicy.RETAIN, // Preserve data on stack deletion
       stream: ddb.StreamViewType.NEW_AND_OLD_IMAGES,
     });
 
@@ -54,7 +55,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}CollectionPoints`,
       partitionKey: { name: 'cpId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Shelters table
@@ -62,7 +63,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}Shelters`,
       partitionKey: { name: 'shelterId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Inventory lots table
@@ -70,7 +71,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}InventoryLots`,
       partitionKey: { name: 'lotId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Shelter needs table with GSI
@@ -78,7 +79,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}ShelterNeeds`,
       partitionKey: { name: 'needId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     shelterNeedsTable.addGlobalSecondaryIndex({
@@ -92,7 +93,7 @@ export class BlanketRunStack extends Stack {
       tableName: `${tableNamePrefix}Claims`,
       partitionKey: { name: 'claimId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     claimsTable.addGlobalSecondaryIndex({
@@ -113,7 +114,7 @@ export class BlanketRunStack extends Stack {
       partitionKey: { name: 'lotId', type: ddb.AttributeType.STRING },
       sortKey: { name: 'reapAfterClaim', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Inventory events table
@@ -122,7 +123,7 @@ export class BlanketRunStack extends Stack {
       partitionKey: { name: 'lotId', type: ddb.AttributeType.STRING },
       sortKey: { name: 'eventId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
       timeToLiveAttribute: 'ttl', // Optional, not used for core logic
     });
 
@@ -136,7 +137,7 @@ export class BlanketRunStack extends Stack {
       signInAliases: {
         email: true,
       },
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
       passwordPolicy: {
         minLength: 8,
         requireLowercase: false,
@@ -161,10 +162,10 @@ export class BlanketRunStack extends Stack {
     // ============================================
 
     // API Lambda (router)
-    const apiLambda = new lambda.NodejsFunction(this, 'ApiLambda', {
+    const apiLambda = new NodejsFunction(this, 'ApiLambda', {
       functionName: `BlanketRun-${stage}-api`,
       entry: '../services/api/src/index.ts',
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_22_X,
       timeout: Duration.seconds(30),
       memorySize: 512,
       environment: {
@@ -173,27 +174,24 @@ export class BlanketRunStack extends Stack {
         COLLECTION_POINTS_TABLE: collectionPointsTable.tableName,
         SHELTERS_TABLE: sheltersTable.tableName,
         INVENTORY_LOTS_TABLE: inventoryLotsTable.tableName,
-        SHELF_NEEDS_TABLE: shelterNeedsTable.tableName,
+        SHELTER_NEEDS_TABLE: shelterNeedsTable.tableName,
         CLAIMS_TABLE: claimsTable.tableName,
         ACTIVE_RESERVATIONS_TABLE: activeReservationsTable.tableName,
         INVENTORY_EVENTS_TABLE: inventoryEventsTable.tableName,
         COGNITO_USER_POOL_ID: userPool.userPoolId,
-        COGNITO_CLIENT_ID: userPoolClient.userClientId,
+        COGNITO_USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId,
       },
       bundling: {
         minify: true,
         sourceMap: true,
-        esbuild: {
-          external: ['aws-sdk'],
-        },
       },
     });
 
     // Reaper Lambda
-    const reaperLambda = new lambda.NodejsFunction(this, 'ReaperLambda', {
+    const reaperLambda = new NodejsFunction(this, 'ReaperLambda', {
       functionName: `BlanketRun-${stage}-reaper`,
       entry: '../services/reaper/src/index.ts',
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_22_X,
       timeout: Duration.seconds(30),
       memorySize: 256,
       environment: {
@@ -208,9 +206,6 @@ export class BlanketRunStack extends Stack {
       bundling: {
         minify: true,
         sourceMap: true,
-        esbuild: {
-          external: ['aws-sdk'],
-        },
       },
     });
 
@@ -219,7 +214,7 @@ export class BlanketRunStack extends Stack {
     // ============================================
 
     // API Lambda policy
-    usersTable.grantReadData(apiLambda);
+    usersTable.grantReadWriteData(apiLambda);
     collectionPointsTable.grantReadWriteData(apiLambda);
     sheltersTable.grantReadWriteData(apiLambda);
     inventoryLotsTable.grantReadWriteData(apiLambda);
@@ -239,27 +234,52 @@ export class BlanketRunStack extends Stack {
     // API GATEWAY
     // ============================================
 
+    const allowedOrigins = [
+      'http://localhost:5173',
+      ...(process.env.FRONTEND_ORIGIN ? [process.env.FRONTEND_ORIGIN] : []),
+    ];
+
     const httpApi = new apigw.HttpApi(this, 'HttpApi', {
       apiName: `BlanketRun-${stage}-api`,
+      corsPreflight: {
+        allowOrigins: allowedOrigins,
+        allowMethods: [
+          apigw.CorsHttpMethod.GET,
+          apigw.CorsHttpMethod.POST,
+          apigw.CorsHttpMethod.PATCH,
+          apigw.CorsHttpMethod.DELETE,
+          apigw.CorsHttpMethod.OPTIONS,
+        ],
+        allowHeaders: ['authorization', 'content-type', 'idempotency-key'],
+      },
     });
 
     // JWT Authorizer
+    const issuer = `https://cognito-idp.${this.region}.amazonaws.com/${userPool.userPoolId}`;
+
     const jwtAuthorizer = new authorizers.HttpJwtAuthorizer(
       'CognitoAuthorizer',
+      issuer,
       {
-        jwtIssuer: userPool.userPoolEndpoint,
-        jwtAudience: [userPoolClient.userClientId],
+        jwtAudience: [userPoolClient.userPoolClientId],
       }
     );
 
     // Lambda integration
-    const lambdaIntegration = new apigw.LambdaProxyIntegration({
-      handler: apiLambda,
-    });
+    const lambdaIntegration = new HttpLambdaIntegration(
+      'ApiLambdaIntegration',
+      apiLambda
+    );
 
     httpApi.addRoutes({
       path: '/api/v1/{proxy+}',
-      methods: [apigw.HttpMethod.ANY],
+      methods: [
+        apigw.HttpMethod.GET,
+        apigw.HttpMethod.POST,
+        apigw.HttpMethod.PATCH,
+        apigw.HttpMethod.PUT,
+        apigw.HttpMethod.DELETE,
+      ],
       integration: lambdaIntegration,
       authorizer: jwtAuthorizer,
     });
@@ -289,7 +309,7 @@ export class BlanketRunStack extends Stack {
     });
 
     new CfnOutput(this, 'UserPoolClientId', {
-      value: userPoolClient.userClientId,
+      value: userPoolClient.userPoolClientId,
       description: 'Cognito User Pool Client ID',
     });
 

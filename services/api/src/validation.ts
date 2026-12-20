@@ -38,7 +38,7 @@ export function validateSize(value: string | undefined): asserts value is ItemSi
 
 export function validateCondition(value: string): asserts value is ItemCondition {
   const validConditions: ItemCondition[] = ['NEW', 'GOOD', 'FAIR', 'DAMAGED'];
-  if (!validConditions.includes(value)) {
+  if (!validConditions.includes(value as ItemCondition)) {
     throw validationError(`condition must be one of: ${validConditions.join(', ')}`);
   }
 }

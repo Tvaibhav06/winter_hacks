@@ -1,172 +1,188 @@
 /**
  * Blanket Run - Seed Script
- * Creates initial reference data: organizers, collection points, shelters, lots, and needs.
+ * Creates idempotent reference data: users, collection points, shelters, lots, needs,
+ * and a mathematically consistent sample reservation.
+ *
+ * Usage:
+ *   npx tsx scripts/seed.ts --dry-run
+ *   npx tsx scripts/seed.ts --organizer-sub <cognito-sub> --volunteer-sub <cognito-sub>
+ *
+ * Environment variables (optional, overridden by CLI flags):
+ *   SEED_ORGANIZER_SUB, SEED_CP1_MANAGER_SUB, SEED_CP2_MANAGER_SUB,
+ *   SEED_SHELTER1_COORD_SUB, SEED_SHELTER2_COORD_SUB, SEED_VOLUNTEER_SUB
  */
 
-import { DynamoDBDocumentClient, PutCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { CONFIG, getDynamoDBClientConfig } from '../services/api/src/config';
 import {
-  generateClaimId,
   generateRequestHash,
   formatActiveResKey,
   formatEventId,
-  calculateExpiry
+  calculateExpiry,
+  checkLotInvariant,
+  checkNeedInvariant,
 } from '../services/api/src/tables';
-import { v4 as uuidv4 } from 'uuid';
 
-const client = new DynamoDBClient(getDynamoDBClientConfig());
-const docClient = DynamoDBDocumentClient.from(client);
+export interface SeedOptions {
+  dryRun?: boolean;
+  includeTestUsers?: boolean;
+  organizerSub?: string;
+  cp1ManagerSub?: string;
+  cp2ManagerSub?: string;
+  shelter1CoordSub?: string;
+  shelter2CoordSub?: string;
+  volunteerSub?: string;
+  docClient?: DynamoDBDocumentClient;
+}
 
-interface SeedResult {
+export interface SeedResult {
+  dryRun: boolean;
   usersCreated: number;
+  usersSkipped: number;
   collectionPointsCreated: number;
+  collectionPointsSkipped: number;
   sheltersCreated: number;
+  sheltersSkipped: number;
   lotsCreated: number;
+  lotsSkipped: number;
   needsCreated: number;
+  needsSkipped: number;
+  claimsCreated: number;
+  claimsSkipped: number;
   errors: string[];
 }
 
-async function seed(): Promise<SeedResult> {
-  const result: SeedResult = {
-    usersCreated: 0,
-    collectionPointsCreated: 0,
-    sheltersCreated: 0,
-    lotsCreated: 0,
-    needsCreated: 0,
-    errors: [],
+function getArgValue(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  return undefined;
+}
+
+function parseCliOptions(): SeedOptions {
+  return {
+    dryRun: process.argv.includes('--dry-run'),
+    includeTestUsers: !process.argv.includes('--no-test-users'),
+    organizerSub: getArgValue('--organizer-sub') || process.env.SEED_ORGANIZER_SUB,
+    cp1ManagerSub: getArgValue('--cp1-sub') || process.env.SEED_CP1_MANAGER_SUB,
+    cp2ManagerSub: getArgValue('--cp2-sub') || process.env.SEED_CP2_MANAGER_SUB,
+    shelter1CoordSub: getArgValue('--shelter1-sub') || process.env.SEED_SHELTER1_COORD_SUB,
+    shelter2CoordSub: getArgValue('--shelter2-sub') || process.env.SEED_SHELTER2_COORD_SUB,
+    volunteerSub: getArgValue('--volunteer-sub') || process.env.SEED_VOLUNTEER_SUB,
   };
+}
 
-  const now = new Date().toISOString();
-  const organizerId = 'org_seed_' + uuidv4().substring(0, 8);
-  const cpManager1Id = 'cp_mgr_1_' + uuidv4().substring(0, 8);
-  const cpManager2Id = 'cp_mgr_2_' + uuidv4().substring(0, 8);
-  const shelterCoordinator1Id = 'shelter_coord_1_' + uuidv4().substring(0, 8);
-  const shelterCoordinator2Id = 'shelter_coord_2_' + uuidv4().substring(0, 8);
-
-  // 1. Create organizer
+async function putIfNotExists(
+  docClient: DynamoDBDocumentClient,
+  tableName: string,
+  item: Record<string, unknown>,
+  conditionExpression: string,
+  dryRun: boolean
+): Promise<'created' | 'skipped'> {
+  if (dryRun) {
+    return 'created';
+  }
   try {
     await docClient.send(new PutCommand({
-      TableName: CONFIG.TABLES.USERS,
-      Item: {
-        userId: organizerId,
-        email: 'organizer@blanket-run.demo',
-        name: 'Organizer User',
-        role: 'ORGANIZER',
-        createdAt: now,
-      },
+      TableName: tableName,
+      Item: item,
+      ConditionExpression: conditionExpression,
     }));
-    result.usersCreated++;
-    console.log('Created organizer:', organizerId);
-  } catch (e) {
-    result.errors.push(`Failed to create organizer: ${e}`);
+    return 'created';
+  } catch (error: any) {
+    if (error?.name === 'ConditionalCheckFailedException') {
+      return 'skipped';
+    }
+    throw error;
   }
+}
 
-  // 2. Create collection point managers
-  const cpManager1 = {
-    userId: cpManager1Id,
-    email: 'cp1.manager@blanket-run.demo',
-    name: 'CP1 Manager',
-    role: 'CP_MANAGER' as const,
-    collectionPointIds: ['cp_north' as string],
-    createdAt: now,
-  };
+export function buildSeedDataset(options: SeedOptions = {}) {
+  const now = '2026-12-18T09:00:00.000Z';
+  const organizerId = options.organizerSub || 'seed_test_organizer';
+  const cp1ManagerId = options.cp1ManagerSub || 'seed_test_cp_mgr_1';
+  const cp2ManagerId = options.cp2ManagerSub || 'seed_test_cp_mgr_2';
+  const shelter1CoordId = options.shelter1CoordSub || 'seed_test_shelter_coord_1';
+  const shelter2CoordId = options.shelter2CoordSub || 'seed_test_shelter_coord_2';
+  const volunteerId = options.volunteerSub || 'seed_test_volunteer_1';
 
-  const cpManager2 = {
-    userId: cpManager2Id,
-    email: 'cp2.manager@blanket-run.demo',
-    name: 'CP2 Manager',
-    role: 'CP_MANAGER' as const,
-    collectionPointIds: ['cp_south' as string],
-    createdAt: now,
-  };
+  const users: Array<Record<string, unknown>> = [
+    {
+      userId: organizerId,
+      email: 'organizer@blanket-run.demo',
+      name: 'Organizer User',
+      role: 'ORGANIZER',
+      isTestUser: !options.organizerSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+    {
+      userId: cp1ManagerId,
+      email: 'cp1.manager@blanket-run.demo',
+      name: 'CP1 Manager',
+      role: 'CP_MANAGER',
+      collectionPointIds: ['cp_north'],
+      isTestUser: !options.cp1ManagerSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+    {
+      userId: cp2ManagerId,
+      email: 'cp2.manager@blanket-run.demo',
+      name: 'CP2 Manager',
+      role: 'CP_MANAGER',
+      collectionPointIds: ['cp_south'],
+      isTestUser: !options.cp2ManagerSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+    {
+      userId: shelter1CoordId,
+      email: 'north.shelter@blanket-run.demo',
+      name: 'North Shelter Coordinator',
+      role: 'SHELTER_COORDINATOR',
+      shelterId: 'shelter_north',
+      isTestUser: !options.shelter1CoordSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+    {
+      userId: shelter2CoordId,
+      email: 'south.shelter@blanket-run.demo',
+      name: 'South Shelter Coordinator',
+      role: 'SHELTER_COORDINATOR',
+      shelterId: 'shelter_south',
+      isTestUser: !options.shelter2CoordSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+    {
+      userId: volunteerId,
+      email: 'volunteer1@blanket-run.demo',
+      name: 'Volunteer 1',
+      role: 'VOLUNTEER',
+      isTestUser: !options.volunteerSub,
+      seedTag: 'blanket-run-seed',
+      createdAt: now,
+    },
+  ];
 
-  for (const manager of [cpManager1, cpManager2]) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.USERS,
-        Item: manager,
-      }));
-      result.usersCreated++;
-      console.log('Created CP manager:', manager.userId);
-    } catch (e) {
-      result.errors.push(`Failed to create CP manager: ${e}`);
+  if (options.includeTestUsers !== false) {
+    for (let i = 1; i <= 5; i++) {
+      users.push({
+        userId: `seed_test_volunteer_load_${i}`,
+        email: `load.volunteer${i}@blanket-run.test`,
+        name: `Test Load Volunteer ${i}`,
+        role: 'VOLUNTEER',
+        isTestUser: true,
+        seedTag: 'blanket-run-seed',
+        createdAt: now,
+      });
     }
   }
 
-  // 3. Create 20 load-test volunteers
-  for (let i = 0; i < 20; i++) {
-    const volunteerId = `volunteer_load_${i + 1}`;
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.USERS,
-        Item: {
-          userId: volunteerId,
-          email: `volunteer${i + 1}@blanket-run.demo`,
-          name: `Load Test Volunteer ${i + 1}`,
-          role: 'VOLUNTEER',
-          createdAt: now,
-        },
-      }));
-      result.usersCreated++;
-    } catch (e) {
-      result.errors.push(`Failed to create volunteer ${i}: ${e}`);
-    }
-  }
-
-  // 4. Create 5 regular volunteers
-  for (let i = 0; i < 5; i++) {
-    const volunteerId = `volunteer_${i + 1}`;
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.USERS,
-        Item: {
-          userId: volunteerId,
-          email: `volunteer${i + 1}@example.com`,
-          name: `Volunteer ${i + 1}`,
-          role: 'VOLUNTEER',
-          createdAt: now,
-        },
-      }));
-      result.usersCreated++;
-    } catch (e) {
-      result.errors.push(`Failed to create volunteer ${i}: ${e}`);
-    }
-  }
-
-  // 5. Create shelter coordinators
-  const shelterCoord1 = {
-    userId: shelterCoordinator1Id,
-    email: 'north.shelter@blanket-run.demo',
-    name: 'North Shelter Coordinator',
-    role: 'SHELTER_COORDINATOR' as const,
-    shelterId: 'shelter_north',
-    createdAt: now,
-  };
-
-  const shelterCoord2 = {
-    userId: shelterCoordinator2Id,
-    email: 'south.shelter@blanket-run.demo',
-    name: 'South Shelter Coordinator',
-    role: 'SHELTER_COORDINATOR' as const,
-    shelterId: 'shelter_south',
-    createdAt: now,
-  };
-
-  for (const coord of [shelterCoord1, shelterCoord2]) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.USERS,
-        Item: coord,
-      }));
-      result.usersCreated++;
-      console.log('Created shelter coordinator:', coord.userId);
-    } catch (e) {
-      result.errors.push(`Failed to create shelter coordinator: ${e}`);
-    }
-  }
-
-  // 6. Create collection points
   const collectionPoints = [
     {
       cpId: 'cp_north',
@@ -188,24 +204,10 @@ async function seed(): Promise<SeedResult> {
     },
   ];
 
-  for (const cp of collectionPoints) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.COLLECTION_POINTS,
-        Item: cp,
-      }));
-      result.collectionPointsCreated++;
-      console.log('Created collection point:', cp.cpId);
-    } catch (e) {
-      result.errors.push(`Failed to create collection point: ${e}`);
-    }
-  }
-
-  // 7. Create shelters
   const shelters = [
     {
       shelterId: 'shelter_north',
-      name: 'North shelter',
+      name: 'North Shelter',
       address: '789 Shelter Road, Mumbai',
       lat: 19.1000,
       lng: 72.9000,
@@ -214,7 +216,7 @@ async function seed(): Promise<SeedResult> {
     },
     {
       shelterId: 'shelter_south',
-      name: 'South shelter',
+      name: 'South Shelter',
       address: '321 Shelter Lane, Mumbai',
       lat: 18.9500,
       lng: 72.8000,
@@ -223,20 +225,11 @@ async function seed(): Promise<SeedResult> {
     },
   ];
 
-  for (const shelter of shelters) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.SHELTERS,
-        Item: shelter,
-      }));
-      result.sheltersCreated++;
-      console.log('Created shelter:', shelter.shelterId);
-    } catch (e) {
-      result.errors.push(`Failed to create shelter: ${e}`);
-    }
-  }
+  // Sample claim quantity = 3 on lot_001 -> need_001; all counters match exactly.
+  const sampleClaimQty = 3;
+  const sampleClaimId = 'clm_seed_001';
+  const claimExpiry = calculateExpiry(new Date(Date.now() + 3 * 60 * 60 * 1000));
 
-  // 8. Create inventory lots (donations)
   const lots = [
     {
       lotId: 'lot_001',
@@ -245,8 +238,8 @@ async function seed(): Promise<SeedResult> {
       size: 'ADULT' as const,
       condition: 'GOOD' as const,
       totalQty: 40,
-      availableQty: 25, // Some already reserved
-      reservedQty: 15,
+      availableQty: 40 - sampleClaimQty,
+      reservedQty: sampleClaimQty,
       inTransitQty: 0,
       deliveredQty: 0,
       writtenOffQty: 0,
@@ -256,9 +249,9 @@ async function seed(): Promise<SeedResult> {
     {
       lotId: 'lot_002',
       cpId: 'cp_north',
-      itemType: 'JACKET',
-      size: 'ADULT',
-      condition: 'GOOD',
+      itemType: 'JACKET' as const,
+      size: 'ADULT' as const,
+      condition: 'GOOD' as const,
       totalQty: 20,
       availableQty: 20,
       reservedQty: 0,
@@ -271,9 +264,9 @@ async function seed(): Promise<SeedResult> {
     {
       lotId: 'lot_003',
       cpId: 'cp_south',
-      itemType: 'BLANKET',
-      size: 'CHILD',
-      condition: 'FAIR',
+      itemType: 'BLANKET' as const,
+      size: 'CHILD' as const,
+      condition: 'FAIR' as const,
       totalQty: 30,
       availableQty: 30,
       reservedQty: 0,
@@ -286,12 +279,12 @@ async function seed(): Promise<SeedResult> {
     {
       lotId: 'lot_004',
       cpId: 'cp_south',
-      itemType: 'JACKET',
-      size: 'CHILD',
-      condition: 'GOOD',
+      itemType: 'JACKET' as const,
+      size: 'CHILD' as const,
+      condition: 'GOOD' as const,
       totalQty: 15,
-      availableQty: 10, // Test partial availability
-      reservedQty: 5,
+      availableQty: 15,
+      reservedQty: 0,
       inTransitQty: 0,
       deliveredQty: 0,
       writtenOffQty: 0,
@@ -300,44 +293,15 @@ async function seed(): Promise<SeedResult> {
     },
   ];
 
-  for (const lot of lots) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.INVENTORY_LOTS,
-        Item: lot,
-      }));
-      result.lotsCreated++;
-      console.log('Created inventory lot:', lot.lotId);
-
-      // Create inventory event for lot creation
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.INVENTORY_EVENTS,
-        Item: {
-          lotId: lot.lotId,
-          eventId: formatEventId('CORRECTION', `INIT_${lot.lotId}`),
-          type: 'CORRECTION',
-          actorId: organizerId,
-          createdAt: now,
-          reason: 'Initial stock recorded',
-          availableChange: lot.availableQty,
-          totalQty: lot.totalQty,
-        },
-      }));
-    } catch (e) {
-      result.errors.push(`Failed to create lot ${lot.lotId}: ${e}`);
-    }
-  }
-
-  // 9. Create shelter needs
   const needs = [
     {
       needId: 'need_001',
       shelterId: 'shelter_north',
       itemType: 'BLANKET' as const,
-      size: 'ADULT',
+      size: 'ADULT' as const,
       requiredQty: 25,
-      remainingQty: 10, // Some already reserved (25 - 15 reserved)
-      reservedQty: 15,
+      remainingQty: 25 - sampleClaimQty,
+      reservedQty: sampleClaimQty,
       inTransitQty: 0,
       deliveredQty: 0,
       priority: 1,
@@ -352,12 +316,12 @@ async function seed(): Promise<SeedResult> {
       needId: 'need_002',
       shelterId: 'shelter_north',
       itemType: 'JACKET' as const,
-      size: 'ADULT',
+      size: 'ADULT' as const,
       requiredQty: 20,
-      remainingQty: 5,
-      reservedQty: 10,
+      remainingQty: 20,
+      reservedQty: 0,
       inTransitQty: 0,
-      deliveredQty: 5,
+      deliveredQty: 0,
       priority: 2,
       status: 'OPEN' as const,
       version: 1,
@@ -370,7 +334,7 @@ async function seed(): Promise<SeedResult> {
       needId: 'need_003',
       shelterId: 'shelter_south',
       itemType: 'BLANKET' as const,
-      size: 'CHILD',
+      size: 'CHILD' as const,
       requiredQty: 35,
       remainingQty: 35,
       reservedQty: 0,
@@ -388,7 +352,7 @@ async function seed(): Promise<SeedResult> {
       needId: 'need_004',
       shelterId: 'shelter_south',
       itemType: 'JACKET' as const,
-      size: 'CHILD',
+      size: 'CHILD' as const,
       requiredQty: 10,
       remainingQty: 10,
       reservedQty: 0,
@@ -402,128 +366,254 @@ async function seed(): Promise<SeedResult> {
       byShelter: 'shelter_south',
       byShelterSK: `${now}#need_004`,
     },
-    // Needs for concurrency test (20 units available)
-    {
-      needId: 'need_concurrent',
-      shelterId: 'shelter_north',
-      itemType: 'JACKET' as const,
-      size: 'ADULT',
-      requiredQty: 25,
-      remainingQty: 25,
-      reservedQty: 0,
-      inTransitQty: 0,
-      deliveredQty: 0,
-      priority: 1,
-      status: 'OPEN' as const,
-      version: 1,
+  ];
+
+  const sampleClaim = {
+    claimId: sampleClaimId,
+    lotId: 'lot_001',
+    cpId: 'cp_north',
+    needId: 'need_001',
+    shelterId: 'shelter_north',
+    volunteerId,
+    qty: sampleClaimQty,
+    status: 'RESERVED' as const,
+    expiresAt: claimExpiry.expiresAt,
+    expiresAtMs: claimExpiry.expiresAtMs,
+    requestHash: generateRequestHash('lot_001', 'need_001', sampleClaimQty),
+    deliveredQty: 0,
+    undeliveredQty: 0,
+    transitionTimestamps: {
+      reservedAt: now,
+    },
+    byVolunteer: volunteerId,
+    byVolunteerSK: `${now}#${sampleClaimId}`,
+    byNeed: 'need_001',
+    byNeedSK: `${now}#${sampleClaimId}`,
+  };
+
+  const activeReservation = {
+    lotId: 'lot_001',
+    reapAfterClaim: formatActiveResKey(claimExpiry.reapAfterMs, sampleClaimId),
+    reapAfterMs: claimExpiry.reapAfterMs,
+    claimId: sampleClaimId,
+    qty: sampleClaimQty,
+    needId: 'need_001',
+    expiresAt: claimExpiry.expiresAt,
+  };
+
+  const inventoryEvents = [
+    ...lots.map((lot) => ({
+      lotId: lot.lotId,
+      eventId: formatEventId('CORRECTION', `INIT_${lot.lotId}`),
+      type: 'CORRECTION' as const,
+      actorId: organizerId,
       createdAt: now,
-      updatedAt: now,
-      byShelter: 'shelter_north',
-      byShelterSK: `${now}#need_concurrent`,
+      reason: 'Initial stock recorded',
+      availableChange: lot.totalQty,
+      totalQty: lot.totalQty,
+    })),
+    {
+      lotId: 'lot_001',
+      eventId: formatEventId('RESERVATION_CREATED', sampleClaimId),
+      type: 'RESERVATION_CREATED' as const,
+      actorId: volunteerId,
+      createdAt: now,
+      availableChange: -sampleClaimQty,
+      reservedChange: sampleClaimQty,
+      claimId: sampleClaimId,
     },
   ];
 
+  // Validate all invariants before returning
+  for (const lot of lots) {
+    if (!checkLotInvariant(lot)) {
+      throw new Error(`Lot invariant violated for ${lot.lotId}`);
+    }
+  }
   for (const need of needs) {
-    try {
-      await docClient.send(new PutCommand({
-        TableName: CONFIG.TABLES.SHELTER_NEEDS,
-        Item: need,
-      }));
-      result.needsCreated++;
-      console.log('Created shelter need:', need.needId);
-    } catch (e) {
-      result.errors.push(`Failed to create need ${need.needId}: ${e}`);
+    if (!checkNeedInvariant(need as any)) {
+      throw new Error(`Need invariant violated for ${need.needId}`);
     }
   }
 
-  // 10. Create a sample claim (for testing)
-  const sampleClaimId = `clm_${uuidv4().substring(0, 32)}`;
-  const claimExpiry = calculateExpiry(new Date(Date.now() + 3 * 60 * 60 * 1000));
+  return {
+    users,
+    collectionPoints,
+    shelters,
+    lots,
+    needs,
+    sampleClaim,
+    activeReservation,
+    inventoryEvents,
+  };
+}
+
+export async function seed(options: SeedOptions = {}): Promise<SeedResult> {
+  const dryRun = Boolean(options.dryRun);
+  const docClient =
+    options.docClient ||
+    DynamoDBDocumentClient.from(new DynamoDBClient(getDynamoDBClientConfig()));
+
+  const result: SeedResult = {
+    dryRun,
+    usersCreated: 0,
+    usersSkipped: 0,
+    collectionPointsCreated: 0,
+    collectionPointsSkipped: 0,
+    sheltersCreated: 0,
+    sheltersSkipped: 0,
+    lotsCreated: 0,
+    lotsSkipped: 0,
+    needsCreated: 0,
+    needsSkipped: 0,
+    claimsCreated: 0,
+    claimsSkipped: 0,
+    errors: [],
+  };
+
+  const dataset = buildSeedDataset(options);
+
+  if (dryRun) {
+    console.log('[DRY RUN] All inventory and need invariants verified.');
+    console.log(`[DRY RUN] Planned users: ${dataset.users.length}, CPs: ${dataset.collectionPoints.length}, Shelters: ${dataset.shelters.length}, Lots: ${dataset.lots.length}, Needs: ${dataset.needs.length}, Sample Claims: 1`);
+  }
+
+  for (const user of dataset.users) {
+    try {
+      const status = await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.USERS,
+        user,
+        'attribute_not_exists(userId)',
+        dryRun
+      );
+      if (status === 'created') result.usersCreated++;
+      else result.usersSkipped++;
+    } catch (e) {
+      result.errors.push(`User ${user.userId}: ${e}`);
+    }
+  }
+
+  for (const cp of dataset.collectionPoints) {
+    try {
+      const status = await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.COLLECTION_POINTS,
+        cp,
+        'attribute_not_exists(cpId)',
+        dryRun
+      );
+      if (status === 'created') result.collectionPointsCreated++;
+      else result.collectionPointsSkipped++;
+    } catch (e) {
+      result.errors.push(`CollectionPoint ${cp.cpId}: ${e}`);
+    }
+  }
+
+  for (const shelter of dataset.shelters) {
+    try {
+      const status = await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.SHELTERS,
+        shelter,
+        'attribute_not_exists(shelterId)',
+        dryRun
+      );
+      if (status === 'created') result.sheltersCreated++;
+      else result.sheltersSkipped++;
+    } catch (e) {
+      result.errors.push(`Shelter ${shelter.shelterId}: ${e}`);
+    }
+  }
+
+  for (const lot of dataset.lots) {
+    try {
+      const status = await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.INVENTORY_LOTS,
+        lot,
+        'attribute_not_exists(lotId)',
+        dryRun
+      );
+      if (status === 'created') result.lotsCreated++;
+      else result.lotsSkipped++;
+    } catch (e) {
+      result.errors.push(`Lot ${lot.lotId}: ${e}`);
+    }
+  }
+
+  for (const need of dataset.needs) {
+    try {
+      const status = await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.SHELTER_NEEDS,
+        need,
+        'attribute_not_exists(needId)',
+        dryRun
+      );
+      if (status === 'created') result.needsCreated++;
+      else result.needsSkipped++;
+    } catch (e) {
+      result.errors.push(`Need ${need.needId}: ${e}`);
+    }
+  }
 
   try {
-    await docClient.send(new PutCommand({
-      TableName: CONFIG.TABLES.CLAIMS,
-      Item: {
-        claimId: sampleClaimId,
-        lotId: 'lot_001',
-        cpId: 'cp_north',
-        needId: 'need_001',
-        shelterId: 'shelter_north',
-        volunteerId: 'volunteer_1',
-        qty: 3,
-        status: 'RESERVED',
-        expiresAt: claimExpiry.expiresAt,
-        expiresAtMs: claimExpiry.expiresAtMs,
-        requestHash: generateRequestHash('lot_001', 'need_001', 3),
-        deliveredQty: 0,
-        undeliveredQty: 3,
-        transitionTimestamps: {
-          reservedAt: now,
-        },
-        byVolunteer: 'volunteer_1',
-        byVolunteerSK: `${now}#${sampleClaimId}`,
-        byNeed: 'need_001',
-        byNeedSK: `${now}#${sampleClaimId}`,
-      },
-    }));
+    const claimStatus = await putIfNotExists(
+      docClient,
+      CONFIG.TABLES.CLAIMS,
+      dataset.sampleClaim,
+      'attribute_not_exists(claimId)',
+      dryRun
+    );
+    if (claimStatus === 'created') {
+      result.claimsCreated++;
+      await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.ACTIVE_RESERVATIONS,
+        dataset.activeReservation,
+        'attribute_not_exists(lotId) AND attribute_not_exists(reapAfterClaim)',
+        dryRun
+      );
+    } else {
+      result.claimsSkipped++;
+    }
 
-    // Create active reservation
-    await docClient.send(new PutCommand({
-      TableName: CONFIG.TABLES.ACTIVE_RESERVATIONS,
-      Item: {
-        lotId: 'lot_001',
-        reapAfterClaim: formatActiveResKey(claimExpiry.reapAfterMs, sampleClaimId),
-        reapAfterMs: claimExpiry.reapAfterMs,
-        claimId: sampleClaimId,
-        qty: 3,
-        needId: 'need_001',
-        expiresAt: claimExpiry.expiresAt,
-      },
-    }));
-
-    // Create inventory event
-    await docClient.send(new PutCommand({
-      TableName: CONFIG.TABLES.INVENTORY_EVENTS,
-      Item: {
-        lotId: 'lot_001',
-        eventId: formatEventId('RESERVATION_CREATED', sampleClaimId),
-        type: 'RESERVATION_CREATED',
-        actorId: 'volunteer_1',
-        createdAt: now,
-        availableChange: -3,
-        reservedChange: 3,
-        claimId: sampleClaimId,
-      },
-    }));
-
-    console.log('Created sample claim:', sampleClaimId);
+    for (const evt of dataset.inventoryEvents) {
+      await putIfNotExists(
+        docClient,
+        CONFIG.TABLES.INVENTORY_EVENTS,
+        evt,
+        'attribute_not_exists(lotId) AND attribute_not_exists(eventId)',
+        dryRun
+      );
+    }
   } catch (e) {
-    result.errors.push(`Failed to create sample claim: ${e}`);
+    result.errors.push(`Sample claim/events: ${e}`);
   }
 
   return result;
 }
 
-// Run seed
 if (require.main === module) {
-  seed()
-    .then(result => {
+  const options = parseCliOptions();
+  seed(options)
+    .then((result) => {
       console.log('\n=== Seed Results ===');
-      console.log('Users created:', result.usersCreated);
-      console.log('Collection points created:', result.collectionPointsCreated);
-      console.log('Shelters created:', result.sheltersCreated);
-      console.log('Lots created:', result.lotsCreated);
-      console.log('Needs created:', result.needsCreated);
+      console.log('Dry run:', result.dryRun);
+      console.log(`Users: ${result.usersCreated} created, ${result.usersSkipped} skipped`);
+      console.log(`Collection points: ${result.collectionPointsCreated} created, ${result.collectionPointsSkipped} skipped`);
+      console.log(`Shelters: ${result.sheltersCreated} created, ${result.sheltersSkipped} skipped`);
+      console.log(`Lots: ${result.lotsCreated} created, ${result.lotsSkipped} skipped`);
+      console.log(`Needs: ${result.needsCreated} created, ${result.needsSkipped} skipped`);
+      console.log(`Claims: ${result.claimsCreated} created, ${result.claimsSkipped} skipped`);
       if (result.errors.length > 0) {
-        console.log('\nErrors:', result.errors);
+        console.error('Errors:', result.errors);
       }
-      console.log('\nSeed completed successfully!');
       process.exit(result.errors.length > 0 ? 1 : 0);
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Seed failed:', error);
       process.exit(1);
     });
 }
-
-export { seed };

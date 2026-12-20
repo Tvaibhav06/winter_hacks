@@ -6,7 +6,7 @@
  * Expected result: exactly 10 successes, 10 insufficient stock failures.
  */
 
-import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { CONFIG, getDynamoDBClientConfig } from '../services/api/src/config';
 import {
@@ -258,16 +258,16 @@ async function runConcurrencyTest(options: {
   const results = await Promise.allSettled(claimPromises);
 
   // Process results
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      const r = result.value;
+  for (const settled of results) {
+    if (settled.status === 'fulfilled') {
+      const r = settled.value;
       if (r.success) {
         result.successes++;
       } else if (r.error === 'INSUFFICIENT_STOCK') {
         result.insufficientStock++;
       } else {
         result.otherErrors++;
-        result.errors.push({ volunteerId: r.volunteerId, error: r.error });
+        result.errors.push({ volunteerId: r.volunteerId, error: r.error || 'Unknown error' });
       }
     } else {
       result.otherErrors++;

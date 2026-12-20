@@ -4,12 +4,10 @@
  */
 
 import { APIGatewayProxyEvent, Context, APIGatewayProxyResult } from 'aws-lambda';
-import { authenticate, loadAuthContext } from '../auth';
+import { authenticate, ensureUserProfile, loadAuthContext, isVolunteer } from '../auth';
 import { validateClaimRequest, validateIdempotencyKey } from '../validation';
-import { canClaim } from '../auth';
 import { createClaim } from '../claimService';
 import { generateRequestId } from '../config';
-import { isVolunteer } from '../auth';
 
 export async function handleCreateClaim(
   event: APIGatewayProxyEvent,
@@ -19,7 +17,7 @@ export async function handleCreateClaim(
 
   try {
     // 1. Authenticate
-    const { userId, error: authError } = await authenticate(event);
+    const { userId, claims } = await authenticate(event);
     if (!userId) {
       return {
         statusCode: 401,
@@ -34,19 +32,15 @@ export async function handleCreateClaim(
       };
     }
 
-    // 2. Load auth context
-    const auth = await loadAuthContext(userId);
+    // 2. Load or auto-provision auth context
+    let auth = await loadAuthContext(userId);
     if (!auth) {
-      return {
-        statusCode: 401,
-        body: JSON.stringify({
-          success: false,
-          error: {
-            code: 'UNAUTHENTICATED',
-            message: 'User not found',
-            correlationId,
-          },
-        }),
+      const profile = await ensureUserProfile(claims || { sub: userId });
+      auth = {
+        sub: profile.userId,
+        role: profile.role,
+        shelterId: profile.shelterId,
+        collectionPointIds: profile.collectionPointIds,
       };
     }
 
@@ -122,11 +116,11 @@ export async function handleCreateClaim(
     };
 
     // Check if this was an idempotency replay
-    const isReplay = result.status === 'CANCELLED' || result.status === 'EXPIRED' || result.status === 'COLLECTED';
+    const isReplay = Boolean(result.isReplay);
 
     return {
       statusCode: isReplay ? 200 : 201,
-      headers: isReplay ? { 'Idempotent-Replay': 'true' } : {},
+      headers: isReplay ? { 'Idempotent-Replay': 'true' } : undefined,
       body: JSON.stringify({
         success: true,
         data: response,
