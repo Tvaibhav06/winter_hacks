@@ -14,14 +14,15 @@ Blanket Run is a mobile-first web application that helps volunteer organizations
 
 - **Live Web App:** https://blanket-run-frontend-klvnvz.amplify.app
 - **Deployed Backend API:** https://pp1boqcw4a.execute-api.ap-south-1.amazonaws.com
-- **Demo Volunteer Email:** `volunteer1@blanket-run.demo` *(see sign-in instructions below)*
+- **Demo Volunteer Email:** `volunteer1@blanket-run.demo`
+- **Demo Volunteer Password:** `12345678` *(sandboxed evaluator account)*
 
 ### How to Run the Demo
 
 1. Open **https://blanket-run-frontend-klvnvz.amplify.app** (redirects to `/signin`).
 2. **Sign In or Create Account:**
-   - **Self-Service Demo Sign-Up (Recommended):** Click **Create Account**, enter your full name, an email address where you can receive a verification code, and a password (min 8 chars). Enter the 6-digit Cognito verification code sent to your email, then sign in. Your `VOLUNTEER` profile is auto-provisioned in DynamoDB on first `GET /api/v1/me`.
-   - **Pre-Seeded Demo Email:** If `volunteer1@blanket-run.demo` has been created in the Cognito User Pool by the host, click **Fill Demo Email** on the Sign In page and enter the demo password.
+   - **One-Click Demo Credentials (Fastest):** Click **Fill Demo Credentials** in the **Demo Quick Start** box on the Sign In page (fills `volunteer1@blanket-run.demo` / `12345678`) and submit **Sign In**.
+   - **Self-Service Sign-Up:** Or click **Create Account**, enter your full name, an email address where you can receive a verification code, and a password (min 8 chars). Enter the 6-digit Cognito verification code sent to your email, then sign in. Your `VOLUNTEER` profile is auto-provisioned in DynamoDB on first `GET /api/v1/me`.
 3. **Volunteer Workflow:**
    - **Home (`/home`):** View open shelter needs, available inventory lots, and your active claims.
    - **Inventory (`/inventory`):** Browse and filter available lots (`BLANKET`/`JACKET`, size, condition).

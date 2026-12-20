@@ -193,21 +193,24 @@ describe('Blanket Run Volunteer MVP Web App', () => {
     await flush();
   }
 
-  it('redirects unauthenticated users from protected routes to /signin and populates demo email', async () => {
+  it('redirects unauthenticated users from protected routes to /signin and populates demo credentials', async () => {
     authMocks.getCurrentUser.mockRejectedValue(new Error('No user'));
     await renderAt('/home');
     expect(container.textContent).toContain('Sign In');
     expect(container.textContent).toContain('Create Account');
     expect(container.textContent).toContain('volunteer1@blanket-run.demo');
+    expect(container.textContent).toContain('12345678');
 
     const fillBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Fill Demo Email')
+      b.textContent?.includes('Fill Demo Credentials')
     ) as HTMLButtonElement;
     await act(async () => {
       fillBtn.click();
     });
     const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
+    const passwordInput = container.querySelector('input[type="password"]') as HTMLInputElement;
     expect(emailInput.value).toBe('volunteer1@blanket-run.demo');
+    expect(passwordInput.value).toBe('12345678');
   });
 
   it('renders VolunteerHome with real lots, needs, and claims and hides unfinished dashboards', async () => {

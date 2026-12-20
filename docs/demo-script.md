@@ -1,7 +1,7 @@
 # Demo Script - Blanket Run
 
 **Live App URL:** https://blanket-run-frontend-klvnvz.amplify.app  
-**Demo Volunteer Email:** `volunteer1@blanket-run.demo` (or sign up via **Create Account** on `/signin` and verify your email OTP — `VOLUNTEER` profile is auto-provisioned on first login).
+**Demo Volunteer Credentials:** `volunteer1@blanket-run.demo` / `12345678` (or click **Fill Demo Credentials** on `/signin`, or sign up via **Create Account** — `VOLUNTEER` profile is auto-provisioned on first login).
 
 ## Three-Minute Video Storyboard
 
@@ -63,7 +63,7 @@ npx tsx scripts/load-concurrency.ts
 ### Test Users
 | Email | Role | Provisioning |
 |-------|------|--------------|
-| `volunteer1@blanket-run.demo` | `VOLUNTEER` | Sign up / verify in Cognito (auto-provisioned in `Users` table on first `/api/v1/me` call) |
+| `volunteer1@blanket-run.demo` (`12345678`) | `VOLUNTEER` | Pre-created demo Cognito user (auto-provisioned in `Users` table on first `/api/v1/me` call) |
 | `organizer@blanket-run.demo` | `ORGANIZER` | Seeded via `scripts/seed.ts --organizer-sub <cognito-sub>` |
 | `cp1.manager@blanket-run.demo` | `CP_MANAGER` | Seeded via `scripts/seed.ts --cp1-sub <cognito-sub>` |
 

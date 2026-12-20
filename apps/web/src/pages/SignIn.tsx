@@ -288,15 +288,17 @@ export default function SignInPage() {
               onClick={() => {
                 setMode('signin');
                 setEmail('volunteer1@blanket-run.demo');
+                setPassword('12345678');
                 setError(null);
               }}
               className="text-xs font-medium text-primary-700 underline hover:text-primary-800"
             >
-              Fill Demo Email
+              Fill Demo Credentials
             </button>
           </div>
           <p className="text-xs text-gray-600">
-            Demo volunteer email: <code className="bg-white px-1.5 py-0.5 rounded border">volunteer1@blanket-run.demo</code>
+            Demo volunteer email: <code className="bg-white px-1.5 py-0.5 rounded border">volunteer1@blanket-run.demo</code>{' '}
+            &middot; Password: <code className="bg-white px-1.5 py-0.5 rounded border">12345678</code>
           </p>
           <p className="text-xs text-gray-600">
             New evaluator? Switch to <strong>Create Account</strong>, register with any email you can access, and confirm the 6-digit verification code sent by Cognito — your <code>VOLUNTEER</code> profile is created automatically on first sign-in.
