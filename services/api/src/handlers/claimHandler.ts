@@ -8,6 +8,7 @@ import { authenticate, ensureUserProfile, loadAuthContext, isVolunteer } from '.
 import { validateClaimRequest, validateIdempotencyKey } from '../validation';
 import { createClaim } from '../claimService';
 import { generateRequestId } from '../config';
+import { BlanketRunError } from '../errors';
 
 export async function handleCreateClaim(
   event: APIGatewayProxyEvent,
@@ -60,10 +61,13 @@ export async function handleCreateClaim(
     }
 
     // 4. Validate request body
-    const body = JSON.parse(event.body || '{}');
+    const rawBody = event.isBase64Encoded && event.body
+      ? Buffer.from(event.body, 'base64').toString('utf8')
+      : (event.body || '{}');
+    const body = JSON.parse(rawBody);
 
     // Validate idempotency key
-    const idempotencyKey = event.headers['Idempotency-Key'] || event.headers['idempotency-key'];
+    const idempotencyKey = event.headers?.['Idempotency-Key'] || event.headers?.['idempotency-key'];
     if (!idempotencyKey) {
       return {
         statusCode: 400,
@@ -198,15 +202,17 @@ export async function handleCreateClaim(
       };
     }
 
-    if (error.code === 'VALIDATION_ERROR' || error.code === 'UNAUTHENTICATED' || error.code === 'FORBIDDEN') {
+    if (error instanceof BlanketRunError) {
       return {
-        statusCode: error.httpStatus || 400,
+        statusCode: error.httpStatus,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           success: false,
           error: {
             code: error.code,
             message: error.message,
             correlationId,
+            ...(error.details ? { details: error.details } : {}),
           },
         }),
       };
@@ -215,6 +221,7 @@ export async function handleCreateClaim(
     // Unknown error
     return {
       statusCode: 500,
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         success: false,
         error: {

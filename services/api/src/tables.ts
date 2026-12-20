@@ -3,11 +3,8 @@
  * This file defines the table schema and helper functions for table operations.
  */
 
-import {
-  AttributeValue,
-  TransactWriteItem
-} from '@aws-sdk/client-dynamodb';
-import { InventoryLot, ShelterNeed, ClaimRecord, ActiveReservation, InventoryEvent, UserRecord } from './models';
+import { createHash } from 'crypto';
+import { InventoryLot, ShelterNeed } from './models';
 import { CONFIG } from './config';
 
 // User record interface
@@ -43,16 +40,14 @@ export function formatNeedId(): string {
 // Claim operations
 export function generateClaimId(userId: string, idempotencyKey: string): string {
   // claimId = "clm_" + first 32 hex chars of SHA256(userId + "CLAIM" + idempotencyKey)
-  const crypto = require('crypto');
-  const hash = crypto.createHash('sha256').update(`${userId}|CLAIM|${idempotencyKey}`).digest('hex');
+  const hash = createHash('sha256').update(`${userId}|CLAIM|${idempotencyKey}`).digest('hex');
   return `clm_${hash.substring(0, 32)}`;
 }
 
 // Request hash for idempotency
 export function generateRequestHash(lotId: string, needId: string, quantity: number): string {
-  const crypto = require('crypto');
   const canonical = JSON.stringify({ lotId, needId, quantity }, Object.keys({ lotId, needId, quantity }).sort());
-  return crypto.createHash('sha256').update(canonical).digest('hex');
+  return createHash('sha256').update(canonical).digest('hex');
 }
 
 // Active reservation sort key format

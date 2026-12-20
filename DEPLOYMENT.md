@@ -36,21 +36,27 @@ VITE_USER_POOL_CLIENT_ID=6hg95h36dbs94tavilb76uea
 
 ### Build & Create ZIP (Windows PowerShell, from repo root)
 
+> **Important:** Do **not** use PowerShell 5's `Compress-Archive`, because it writes Windows backslashes (`assets\...`) inside the ZIP, causing Linux/Amplify Hosting to return `404` for `/assets/*` files. Use `.NET ZipFile` with forward slashes (`/`) instead:
+
 ```powershell
 npm run build --workspace=@blanket-run/shared
 npm run build --workspace=blanket-run-web
-Compress-Archive -Path "apps/web/dist/*" -DestinationPath "blanket-run-frontend.zip" -Force
+Remove-Item blanket-run-frontend.zip -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open("$PWD\blanket-run-frontend.zip", 'Create')
+$dist = (Resolve-Path "apps/web/dist").Path
+Get-ChildItem -Path $dist -Recurse -File | ForEach-Object {
+  $entry = $_.FullName.Substring($dist.Length + 1).Replace('\', '/')
+  [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $entry) | Out-Null
+}
+$zip.Dispose()
 ```
 
 ---
 
-## 3. Manual AWS Amplify Hosting Deployment
+## 3. Manual AWS Amplify Hosting (Gen 3) Deployment
 
-1. Open **AWS Amplify Console** (`ap-south-1`) → **Create new app** → **Deploy without Git provider** → **Next**.
-2. Enter app name (`blanket-run-web`) and environment (`prod`).
-3. Choose **Drag and drop** and upload `blanket-run-frontend.zip` → **Save and deploy**.
-4. In **Hosting → Rewrites and redirects**, add an SPA rewrite rule:
-   - **Source address:** `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>`
-   - **Target address:** `/index.html`
-   - **Type:** `200 (Rewrite)`
-5. Copy the generated Amplify URL (`https://...amplifyapp.com`) and re-run the CDK deploy command in Section 1 with `FRONTEND_ORIGIN` set so API Gateway CORS allows the Amplify origin.
+1. SPA rewrites for Amplify Gen 3 are already configured in `apps/web/public/amplify.jsonc` (copied into `apps/web/dist/amplify.jsonc` and included at the root of `blanket-run-frontend.zip`) for all client-side routes (`/signin`, `/home`, `/inventory`, `/lots/:lotId`, `/needs`, `/needs/:needId`, `/claim`, `/claims`, `/claims/:claimId`).
+2. Open **AWS Amplify Console** (`ap-south-1`) → **Create new app** → **Deploy without Git provider** → **Next** (or upload a new deployment to your existing app's `production` environment).
+3. Drag and drop `blanket-run-frontend.zip` → **Save and deploy**.
+4. Copy the generated Amplify URL (`https://...amplify.app`) and re-run the CDK deploy command in Section 1 with `FRONTEND_ORIGIN` set so API Gateway CORS allows the Amplify origin.

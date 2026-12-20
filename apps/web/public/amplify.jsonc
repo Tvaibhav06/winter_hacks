@@ -1,0 +1,14 @@
+{
+  "name": "blanket-run-frontend",
+  "routes": {
+    "/signin": { "status": 200, "to": "/index.html" },
+    "/home": { "status": 200, "to": "/index.html" },
+    "/inventory": { "status": 200, "to": "/index.html" },
+    "/lots/:lotId": { "status": 200, "to": "/index.html" },
+    "/needs": { "status": 200, "to": "/index.html" },
+    "/needs/:needId": { "status": 200, "to": "/index.html" },
+    "/claim": { "status": 200, "to": "/index.html" },
+    "/claims": { "status": 200, "to": "/index.html" },
+    "/claims/:claimId": { "status": 200, "to": "/index.html" }
+  }
+}

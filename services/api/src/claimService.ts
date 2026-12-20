@@ -23,6 +23,7 @@ import {
   insufficientStockError,
   needCapacityError,
   needClosedError,
+  notFoundError,
   idempotencyKeyReusedError,
   contentionRetryLaterError,
 } from './errors';
@@ -283,10 +284,10 @@ async function attemptClaimTransaction(
   const need = needResponse.Item as ShelterNeed | undefined;
 
   if (!lot) {
-    throw new Error(`Lot ${input.lotId} not found`);
+    throw notFoundError(`Lot ${input.lotId}`);
   }
   if (!need) {
-    throw new Error(`Need ${input.needId} not found`);
+    throw notFoundError(`Need ${input.needId}`);
   }
 
   // 5. Validate lot and need
